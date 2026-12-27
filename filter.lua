@@ -36,6 +36,7 @@ local keepRules = {
     { sender="info@zap-hosting.com", subject="Rechnung" },
     { sender="@tm.openai.com", subject="API key expiration" },
     { sender="@tm1.openai.com", subject="API key expiration" },
+    { sender="info@rheinnatur.de", subject="deine Bestellung" },
     { sender="dominik@schidlowski.eu", subject="[nas.schidlow.ski]" },
 }
 
@@ -127,6 +128,8 @@ local rejectSenders = {
     "ionos-for-Unicef@ionos.de",
     "@ki-snack.de",
     "@peoplepositive.com",
+    "info@rheinnatur.de",
+    "doesnotexist@bestell.bar",
 }
 
 local rejectSendersRegex = {
@@ -452,6 +455,9 @@ function TestKeepRules()
     assertEqual(filterKind("info@zap-hosting.com", "Neue Rechnung 1 vom 04.11.2026"), "noop")
     assertEqual(filterKind("info@zap-hosting.com", "Jetzt umziehen"), "delete")
     assertEqual(filterKind("noreply@tm.openai.com", "Your daily API key expiration summary"), "noop")
+    assertEqual(filterKind("info@rheinnatur.de", "Vielen Dank für deine Bestellung"), "noop")
+    assertEqual(filterKind("info@rheinnatur.de", "Heute ist Black Friday bei RheinNatur"), "delete")
+    assertEqual(filterKind("support@bestell.bar", "E-Mail-Adresse bestätigen"), "noop")
 end
 
 function TestMarketingSendersKeepTransactionalMail()
