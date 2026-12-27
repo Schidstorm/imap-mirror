@@ -1,3 +1,9 @@
+## 0.3.0 (2026-12-27)
+
+### Feat
+
+- block throwaway senders and more marketing mail
+
 ## 0.2.0 (2026-10-17)
 
 ### Feat
