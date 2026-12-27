@@ -28,6 +28,17 @@ local rechnungenSubjects = {
     "Invoice"
 }
 
+-- Wanted mail that a broader reject rule would catch.
+-- Both fields are plain substrings and both must match.
+local keepRules = {
+    { sender="rechnungsstelle@1und1.de", subject="Rechnung" },
+    { sender="@kundenservice.vodafone.com", subject="Rechnung" },
+    { sender="info@zap-hosting.com", subject="Rechnung" },
+    { sender="@tm.openai.com", subject="API key expiration" },
+    { sender="@tm1.openai.com", subject="API key expiration" },
+    { sender="dominik@schidlowski.eu", subject="[nas.schidlow.ski]" },
+}
+
 local rejectSenders = {
     "newsletter",
     "service.web-explorer.de",
@@ -104,10 +115,27 @@ local rejectSenders = {
     "jobalert",
     "job-opportunity",
     "careers",
+    "@my.check24.de",
+    "@logic.nl",
+    "@m.plex.tv",
+    "@discuss.kde.org",
+    "welcome@openrouter.ai",
+    "@email.claude.com",
+    "@e.godaddy.com",
+    "@email.microsoft.com",
+    "@customeremail.microsoftrewards.com",
+    "ionos-for-Unicef@ionos.de",
+    "@ki-snack.de",
+    "@peoplepositive.com",
 }
 
 local rejectSendersRegex = {
     ".*news.*@.*",
+    -- numeric throwaway domains: abc.def@485323086.com
+    "@%d%d%d%d%d%d+%.com$",
+    -- random throwaway domains: RAOW.vz9iggo5@ysaxgw9jp.y9xze5qadsx3e.nl
+    "^%u%u+%.%w+@%w+%.%w+%.nl$",
+    "^%u%u+%.%w+@%w+%.%w+%.de$",
 }
 
 local rejectSubjects = {
@@ -286,6 +314,21 @@ local function doesMatch(subject, list, matcher)
     return false
 end
 
+local function isKept(subject)
+    for _, rule in ipairs(keepRules) do
+        if containsFrom(subject, rule.sender) and stringContains(subject.Subject, rule.subject) then
+            return true
+        end
+    end
+
+    return false
+end
+
+-- Spam with only a display name in From arrives without any address.
+local function hasNoSender(subject)
+    return #subject.From == 0 and #subject.Sender == 0
+end
+
 function Filter(subject, mailbox)
     if mailbox ~= "INBOX" then
         return accept()
@@ -299,6 +342,17 @@ function Filter(subject, mailbox)
     if doesMatch(subject, rechnungenSenders, containsFrom) then
         print("FOUND IT! Moving mail")
         return move(rechnungenMailbox)
+    end
+
+    -- KEEP wanted mail
+    if isKept(subject) then
+        return accept()
+    end
+
+    -- REJECT without sender address
+    if hasNoSender(subject) then
+        print("FOUND IT! Rejecting mail (no sender)")
+        return reject()
     end
 
     -- REJECT by sender
@@ -372,6 +426,39 @@ function TestLegitimateFacebookSubject()
     }
 
     assertEqual(Filter(legitimateSubject, "INBOX").kind, "noop")
+end
+
+local function filterKind(email, subject)
+    local from = {}
+    if email ~= nil then
+        from = { { Email=email } }
+    end
+
+    return Filter({ From = from, Sender = { }, Subject = subject }, "INBOX").kind
+end
+
+function TestThrowawaySenders()
+    assertEqual(filterKind(nil, "Ihr Gutschein"), "delete")
+    assertEqual(filterKind("pT4YZph.apEcCQ2wk@485323086.com", "Ihr Paket wartet"), "delete")
+    assertEqual(filterKind("RAOW.vz9iggo5@ysaxgw9jp.y9xze5qadsx3e.nl", "Hallo"), "delete")
+    assertEqual(filterKind("ND.l4dysxz@r0n218.5xqw0is1cy3w.de", "Hallo"), "delete")
+    assertEqual(filterKind("someone@163.com", "Hallo"), "noop")
+    assertEqual(filterKind("max.mustermann@mail.example.de", "Hallo"), "noop")
+end
+
+function TestKeepRules()
+    assertEqual(filterKind("rechnungsstelle@1und1.de", "Ihre 1&1 Rechnung"), "noop")
+    assertEqual(filterKind("empfehlen@1und1.de", "Ihre Empfehlung wird belohnt"), "delete")
+    assertEqual(filterKind("info@zap-hosting.com", "Neue Rechnung 1 vom 04.11.2026"), "noop")
+    assertEqual(filterKind("info@zap-hosting.com", "Jetzt umziehen"), "delete")
+    assertEqual(filterKind("noreply@tm.openai.com", "Your daily API key expiration summary"), "noop")
+end
+
+function TestMarketingSendersKeepTransactionalMail()
+    assertEqual(filterKind("welcome@openrouter.ai", "Hello"), "delete")
+    assertEqual(filterKind("invoice+statements@openrouter.ai", "Your receipt from OpenRouter"), "noop")
+    assertEqual(filterKind("email@e.godaddy.com", "Hallo"), "delete")
+    assertEqual(filterKind("renewals@godaddy.com", "Hallo"), "noop")
 end
 
 function SelectMailboxes()
