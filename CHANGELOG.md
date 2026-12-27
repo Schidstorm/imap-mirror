@@ -1,3 +1,9 @@
+## 0.4.0 (2026-12-27)
+
+### Feat
+
+- block rheinnatur and bestell.bar marketing
+
 ## 0.3.0 (2026-12-27)
 
 ### Feat
