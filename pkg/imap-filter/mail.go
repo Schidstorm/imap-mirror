@@ -5,6 +5,7 @@ import (
 
 	"github.com/emersion/go-imap"
 	"github.com/sg3des/eml"
+	"golang.org/x/text/unicode/norm"
 
 	_ "github.com/paulrosania/go-charset/data"
 )
@@ -76,9 +77,15 @@ func fromEmlMessage(message *eml.Message) (Mail, error) {
 		Cc:      fromEmlAddresses(message.Cc),
 		To:      fromEmlAddresses(message.To),
 		Sender:  fromEmlAddresses([]eml.Address{message.Sender}),
-		Subject: message.Subject,
+		Subject: normalizeSubject(message.Subject),
 		Date:    message.Date.UTC(),
 	}, nil
+}
+
+// Some senders encode umlauts as a letter plus a combining mark. Filter rules
+// use the composed form and would never match them.
+func normalizeSubject(subject string) string {
+	return norm.NFC.String(subject)
 }
 
 func fromEmlAddresses(addresses []eml.Address) []Address {
@@ -99,7 +106,7 @@ func fromImapMessage(message *imap.Message) (Mail, error) {
 		Cc:      fromImapAddresses(message.Envelope.Cc),
 		To:      fromImapAddresses(message.Envelope.To),
 		Sender:  fromImapAddresses(message.Envelope.Sender),
-		Subject: message.Envelope.Subject,
+		Subject: normalizeSubject(message.Envelope.Subject),
 		Date:    message.Envelope.Date.UTC(),
 	}, nil
 }

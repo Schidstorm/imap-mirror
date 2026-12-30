@@ -33,7 +33,6 @@ local rechnungenSubjects = {
 local keepRules = {
     { sender="rechnungsstelle@1und1.de", subject="Rechnung" },
     { sender="@kundenservice.vodafone.com", subject="Rechnung" },
-    { sender="info@zap-hosting.com", subject="Rechnung" },
     { sender="@tm.openai.com", subject="API key expiration" },
     { sender="@tm1.openai.com", subject="API key expiration" },
     { sender="info@rheinnatur.de", subject="deine Bestellung" },
@@ -72,7 +71,6 @@ local rejectSenders = {
     "update@grafana.com",
     "noreply@buhl.de",
     "infoservice.heise.de",
-    "zap-hosting.com",
     "reviews.io",
     "thelbma.org",
     "email.openai.com",
@@ -130,6 +128,38 @@ local rejectSenders = {
     "@peoplepositive.com",
     "info@rheinnatur.de",
     "doesnotexist@bestell.bar",
+}
+
+-- Senders of both wanted mail and advertising. Everything is kept except
+-- subjects that match one of the Lua patterns.
+local rejectAdvertising = {
+    {
+        sender="zap-hosting.com",
+        subjects={
+            "Black Friday",
+            "Gutscheincode",
+            "ZAPtember",
+            "Gratisguthaben",
+            "Guthaben für deine Meinung",
+            "Affiliate",
+            "Wir vermissen [Dd]ich",
+            "Jetzt oder nie",
+            "Nur noch heute",
+            "Dein Code läuft bald aus",
+            "%d+ ?%%",
+            "für %d[%d,.]* ?€",
+            "[Ss]erver %d[%d,.]* ?€",
+            "spart ",
+            "Hol dir ",
+            "hol dir ",
+            "Modpack",
+            "Modrinth",
+            "Click%-Installer",
+            "Minecraft .*ist da",
+            "jetzt verfügbar",
+            "jetzt erhältlich",
+        },
+    },
 }
 
 local rejectSendersRegex = {
@@ -327,6 +357,20 @@ local function isKept(subject)
     return false
 end
 
+local function isAdvertising(subject)
+    for _, rule in ipairs(rejectAdvertising) do
+        if containsFrom(subject, rule.sender) then
+            for _, pattern in ipairs(rule.subjects) do
+                if stringMatches(subject.Subject, pattern) then
+                    return true
+                end
+            end
+        end
+    end
+
+    return false
+end
+
 -- Spam with only a display name in From arrives without any address.
 local function hasNoSender(subject)
     return #subject.From == 0 and #subject.Sender == 0
@@ -361,6 +405,12 @@ function Filter(subject, mailbox)
     -- REJECT by sender
     if doesMatch(subject, rejectSenders, containsFrom) then
         print("FOUND IT! Rejecting mail (sender)")
+        return reject()
+    end
+
+    -- REJECT advertising of senders that also send wanted mail
+    if isAdvertising(subject) then
+        print("FOUND IT! Rejecting mail (advertising)")
         return reject()
     end
 
@@ -452,12 +502,24 @@ end
 function TestKeepRules()
     assertEqual(filterKind("rechnungsstelle@1und1.de", "Ihre 1&1 Rechnung"), "noop")
     assertEqual(filterKind("empfehlen@1und1.de", "Ihre Empfehlung wird belohnt"), "delete")
-    assertEqual(filterKind("info@zap-hosting.com", "Neue Rechnung 1 vom 04.11.2026"), "noop")
-    assertEqual(filterKind("info@zap-hosting.com", "Jetzt umziehen"), "delete")
     assertEqual(filterKind("noreply@tm.openai.com", "Your daily API key expiration summary"), "noop")
     assertEqual(filterKind("info@rheinnatur.de", "Vielen Dank für deine Bestellung"), "noop")
     assertEqual(filterKind("info@rheinnatur.de", "Heute ist Black Friday bei RheinNatur"), "delete")
     assertEqual(filterKind("support@bestell.bar", "E-Mail-Adresse bestätigen"), "noop")
+end
+
+function TestAdvertisingOfWantedSenders()
+    local zap = "info@zap-hosting.com"
+    assertEqual(filterKind(zap, "Neue Rechnung 1 vom 04.11.2026"), "noop")
+    assertEqual(filterKind(zap, "Erinnerung: Umzug zu ZapX am 12.01.2027"), "noop")
+    assertEqual(filterKind(zap, "Dein Server zieht am 12.01.2027 zu ZapX – neuer Preis ab dann"), "noop")
+    assertEqual(filterKind(zap, "Wartungsarbeiten: Sicherheitsupdates"), "noop")
+    assertEqual(filterKind(zap, "Achtung, Cloud Gameserver gesperrt!"), "noop")
+    assertEqual(filterKind(zap, "🔥 Minecraft 26.4 ist da – jetzt auf ZapX"), "delete")
+    assertEqual(filterKind(zap, "Minecraft 1.21.11 jetzt verfügbar"), "delete")
+    assertEqual(filterKind(zap, "Black Friday Blitz Gutscheincodes: Gameserver"), "delete")
+    assertEqual(filterKind(zap, "💸 Neue Einnahmequelle für Affiliates!"), "delete")
+    assertEqual(filterKind("someone@example.com", "Minecraft 1.21.11 jetzt verfügbar"), "noop")
 end
 
 function TestMarketingSendersKeepTransactionalMail()
