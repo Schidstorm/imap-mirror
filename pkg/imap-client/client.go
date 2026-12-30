@@ -17,6 +17,10 @@ import (
 const FetchBatchSize = 100
 const FetchBatchWaitTime = 500 * time.Millisecond
 const loopLimitTime = 2 * time.Second
+const idleRetryTime = 1 * time.Minute
+
+// Check all mailboxes at least this often, even if the server reports nothing.
+const maxIdleTime = 15 * time.Minute
 
 var FetchBodySection = imap.BodySectionName{}
 var FetchItems = []imap.FetchItem{
@@ -149,8 +153,8 @@ func (c *Client) Run() error {
 
 		err = c.waitForMailboxUpdate("INBOX")
 		if err != nil {
-			log.WithError(err).Error("failed to wait for mailbox update. sleeping for 1 hour")
-			time.Sleep(1 * time.Hour)
+			log.WithError(err).Errorf("failed to wait for mailbox update. retrying in %s", idleRetryTime)
+			time.Sleep(idleRetryTime)
 			continue
 		}
 
@@ -176,21 +180,28 @@ func (c *Client) waitForMailboxUpdate(mailbox string) error {
 
 	updateChan := make(chan client.Update, 16)
 	c.idleConnection.SetUpdates(updateChan)
-	defer func() {
-		c.idleConnection.SetUpdates(nil)
-		close(updateChan)
-	}()
+	defer c.idleConnection.SetUpdates(nil)
+
+	idleEnded := make(chan struct{})
+	defer close(idleEnded)
 
 	stopChan := make(chan struct{})
 	go func() {
 		defer close(stopChan)
 
-		for update := range updateChan {
-			switch update.(type) {
-			case *client.MailboxUpdate:
+		timeout := time.NewTimer(maxIdleTime)
+		defer timeout.Stop()
+
+		for {
+			select {
+			case update := <-updateChan:
+				if _, ok := update.(*client.MailboxUpdate); ok {
+					return
+				}
+			case <-timeout.C:
 				return
-			default:
-				continue
+			case <-idleEnded:
+				return
 			}
 		}
 	}()
@@ -292,11 +303,11 @@ func (c *Client) fetchAllMessages(mailbox string) error {
 
 func (c *Client) fetchUids(mailbox string, uidBegin uint32) error {
 	mbStatus, err := c.activeConnection.Select(mailbox, true)
-	state := c.state.Mailboxes.Mailbox(mailbox)
-	state.SavedUidValidity = mbStatus.UidValidity
 	if err != nil {
 		return err
 	}
+	state := c.state.Mailboxes.Mailbox(mailbox)
+	state.SavedUidValidity = mbStatus.UidValidity
 
 	seqset := new(imap.SeqSet)
 	offsettedUidBegin := uint32(0)

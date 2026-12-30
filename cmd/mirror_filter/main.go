@@ -33,6 +33,9 @@ type Config struct {
 	BackupConfig imap_backup.Config `json:",inline" yaml:",inline"`
 }
 
+// The daemon only ends on errors, such as an unreachable server.
+const errorRetryTime = 1 * time.Minute
+
 func main() {
 	logger.Configure(log.DebugLevel)
 	root := &cobra.Command{
@@ -52,6 +55,11 @@ func main() {
 
 				if cfg.RunPeriode == nil || *cfg.RunPeriode == 0 {
 					break
+				}
+
+				if err != nil {
+					time.Sleep(min(*cfg.RunPeriode, errorRetryTime))
+					continue
 				}
 
 				time.Sleep(*cfg.RunPeriode)
@@ -167,6 +175,8 @@ func runClient(cifsShare cifs.CifsShare, cfg Config) error {
 	filterClient := imap_filter.NewFilterClient(
 		imap_filter.NewLuaFilter(imap_filter.LuaFilterConfig{}, filterscripts.ListFiles, filterscripts.ReadFile),
 	)
+
+	defer filterClient.Close()
 
 	backupClient := imap_backup.NewImapBackup(cifsShare, cfg.BackupConfig)
 

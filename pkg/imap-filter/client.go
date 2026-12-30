@@ -67,7 +67,7 @@ func (f *FilterClient) filterApplyer() {
 			return
 		case task := <-f.applyTasks:
 			mb := f.client.Mailbox()
-			if mb.Name != task.srcMailbox {
+			if mb == nil || mb.Name != task.srcMailbox {
 				_, err := f.client.Select(task.srcMailbox, false)
 				if err != nil {
 					log.WithError(err).Errorf("failed to select mailbox %s", task.srcMailbox)
