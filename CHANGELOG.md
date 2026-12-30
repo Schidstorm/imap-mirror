@@ -1,3 +1,13 @@
+## 0.5.0 (2026-12-30)
+
+### Feat
+
+- keep mail from zap-hosting.com except advertising
+
+### Fix
+
+- reconnect after a lost IMAP connection
+
 ## 0.4.0 (2026-12-27)
 
 ### Feat
